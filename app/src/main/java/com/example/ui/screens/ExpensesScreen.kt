@@ -36,16 +36,11 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.OfflineBolt
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -76,8 +71,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.data.local.AppThemeMode
-import com.example.data.local.CurrencyPreferenceStore
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseEntity
 import com.example.ui.DayExpenseGroup
@@ -96,8 +89,10 @@ import java.util.Locale
 fun ExpensesScreen(
     uiState: ExpenseUiState,
     speechState: SpeechUiState,
+    continuousMode: Boolean,
     hasMicPermission: Boolean,
     onMicClick: () -> Unit,
+    onToggleContinuousMode: (Boolean) -> Unit,
     onSubmitNaturalText: (String) -> Unit,
     onUndoAutoSave: () -> Unit,
     onDismissAutoSave: () -> Unit,
@@ -109,14 +104,10 @@ fun ExpensesScreen(
     onToggleCategoryFilter: (ExpenseCategory?) -> Unit,
     onOpenAddDialog: () -> Unit,
     onEditExpense: (ExpenseEntity) -> Unit,
-    onCurrencySelected: (String) -> Unit,
-    isDarkTheme: Boolean,
-    onSelectThemeMode: (AppThemeMode) -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
-    var currencyMenuExpanded by remember { mutableStateOf(false) }
-    var themeMenuExpanded by remember { mutableStateOf(false) }
     val today = remember { AppDate.today() }
 
     if (showDatePicker) {
@@ -196,149 +187,21 @@ fun ExpensesScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.OfflineBolt,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.offline_badge),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                FilledTonalIconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("settings_button"),
                 ) {
-                    Box {
-                        FilledTonalIconButton(
-                            onClick = { themeMenuExpanded = true },
-                            modifier = Modifier.testTag("theme_selector_button"),
-                        ) {
-                            Icon(
-                                imageVector = if (isDarkTheme) {
-                                    Icons.Rounded.DarkMode
-                                } else {
-                                    Icons.Rounded.LightMode
-                                },
-                                contentDescription = stringResource(R.string.theme_selector),
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = themeMenuExpanded,
-                            onDismissRequest = { themeMenuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.theme_day)) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.LightMode,
-                                        contentDescription = null,
-                                    )
-                                },
-                                trailingIcon = if (!isDarkTheme) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                                onClick = {
-                                    onSelectThemeMode(AppThemeMode.DAY)
-                                    themeMenuExpanded = false
-                                },
-                                modifier = Modifier.testTag("theme_option_day"),
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.theme_night)) },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DarkMode,
-                                        contentDescription = null,
-                                    )
-                                },
-                                trailingIcon = if (isDarkTheme) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                } else {
-                                    null
-                                },
-                                onClick = {
-                                    onSelectThemeMode(AppThemeMode.NIGHT)
-                                    themeMenuExpanded = false
-                                },
-                                modifier = Modifier.testTag("theme_option_night"),
-                            )
-                        }
-                    }
-
-                    Box {
-                        FilledTonalButton(
-                            onClick = { currencyMenuExpanded = true },
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            modifier = Modifier.testTag("currency_selector_button"),
-                        ) {
-                            Text(
-                                text = uiState.currencySymbol,
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = currencyMenuExpanded,
-                            onDismissRequest = { currencyMenuExpanded = false },
-                        ) {
-                            CurrencyPreferenceStore.SUPPORTED_CURRENCIES.forEach { sym ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "$sym Currency",
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                        )
-                                    },
-                                    onClick = {
-                                        onCurrencySelected(sym)
-                                        currencyMenuExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-
-                    FilledTonalIconButton(
-                        onClick = onOpenAddDialog,
-                        modifier = Modifier.testTag("manual_add_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = stringResource(R.string.add_manual_expense),
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = stringResource(R.string.settings_title),
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
             }
         }
@@ -347,10 +210,12 @@ fun ExpensesScreen(
         item(key = "voice_bar") {
             ExpressiveVoiceBar(
                 speechState = speechState,
+                continuousMode = continuousMode,
                 currencySymbol = uiState.currencySymbol,
                 lastAutoSaved = uiState.lastAutoSaved,
                 hasMicPermission = hasMicPermission,
                 onMicClick = onMicClick,
+                onToggleContinuousMode = onToggleContinuousMode,
                 onSubmitNaturalText = onSubmitNaturalText,
                 onUndoAutoSave = onUndoAutoSave,
                 onEditAutoSaved = onEditExpense,

@@ -79,20 +79,63 @@ object VoiceExpenseParser {
         "ten" to 10.0,
         "eleven" to 11.0,
         "twelve" to 12.0,
+        "thirteen" to 13.0,
+        "fourteen" to 14.0,
         "fifteen" to 15.0,
+        "sixteen" to 16.0,
+        "seventeen" to 17.0,
+        "eighteen" to 18.0,
+        "nineteen" to 19.0,
         "twenty" to 20.0,
-        "twenty five" to 25.0,
         "thirty" to 30.0,
         "forty" to 40.0,
         "fifty" to 50.0,
         "sixty" to 60.0,
         "seventy" to 70.0,
-        "seventy five" to 75.0,
         "eighty" to 80.0,
         "ninety" to 90.0,
         "hundred" to 100.0,
         "half" to 0.5,
         "quarter" to 0.25,
+    )
+
+    private val tensWords: Map<String, Int> = mapOf(
+        "twenty" to 20,
+        "thirty" to 30,
+        "forty" to 40,
+        "fifty" to 50,
+        "sixty" to 60,
+        "seventy" to 70,
+        "eighty" to 80,
+        "ninety" to 90,
+    )
+
+    private val onesWords: Map<String, Int> = mapOf(
+        "one" to 1,
+        "two" to 2,
+        "three" to 3,
+        "four" to 4,
+        "five" to 5,
+        "six" to 6,
+        "seven" to 7,
+        "eight" to 8,
+        "nine" to 9,
+    )
+
+    private val currencyWords: Set<String> = setOf(
+        "rs", "rupee", "rupees", "inr",
+        "dollar", "dollars", "usd",
+        "euro", "euros",
+        "pound", "pounds", "bucks", "buck",
+    )
+
+    private val nonItemConnectorWords: Set<String> = setOf(
+        "with", "price", "cost", "costing", "amount", "worth", "at", "for", "of",
+        "only", "on", "the", "my", "is", "a", "an", "to", "in",
+        "i", "just", "buying", "bought", "buy", "purchased", "purchase",
+        "getting", "got", "get", "adding", "added", "add", "logging", "logged", "log",
+        "spent", "paid", "pay", "ordered", "order", "taking", "took", "had",
+        "and", "then", "also", "plus", "next",
     )
 
     private val leadingFillerRegex = Regex(
@@ -101,7 +144,7 @@ object VoiceExpenseParser {
     )
 
     private val connectorNoiseRegex = Regex(
-        "\\b(?:with|price|cost|costing|amount|worth|at|for|of|rupees|rupee|rs\\.?|inr|dollars|dollar|usd|euros|euro|pounds|pound|bucks|only|on|the|my)\\b",
+        "\\b(?:with|price|cost|costing|amount|worth|at|for|of|rupees|rupee|rs\\.?|inr|dollars|dollar|usd|euros|euro|pounds|pound|bucks|buck|only|on|the|my)\\b",
         RegexOption.IGNORE_CASE,
     )
 
@@ -111,33 +154,146 @@ object VoiceExpenseParser {
 
         // Extract date hint across the whole utterance first
         val (dateResolved, textWithoutDate) = extractDateHint(cleanedInput, defaultDate)
+        val normalized = normalizeAttachedUnits(normalizeWordNumbers(textWithoutDate))
 
-        // Split multi-item utterances if multiple segments each contain a number (e.g. "1 kg sugar for 75 and milk for 50")
-        val segments = splitMultiItems(textWithoutDate)
-        val parsedList = segments.mapNotNull { segment ->
+        // Split multi-item utterances (explicit connectors like "and"/commas AND continuous streams like "1 kg sugar 45 2 litre milk 60")
+        val segments = splitMultiItems(normalized)
+        return segments.mapNotNull { segment ->
             parseSingleSegment(
                 segment = segment,
-                rawTranscript = cleanedInput,
                 expenseDate = dateResolved,
             )
         }
-        return parsedList
     }
 
     private fun splitMultiItems(input: String): List<String> {
-        val parts = input.split(Regex("\\s+(?:and|&|plus)\\s+|\\s*,\\s*", RegexOption.IGNORE_CASE))
-        if (parts.size <= 1) return listOf(input)
+        val explicitChunks = splitOnExplicitConnectors(input)
+        return explicitChunks.flatMap { chunk ->
+            splitContinuousSegment(chunk)
+        }.map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    private fun splitOnExplicitConnectors(input: String): List<String> {
+        val delimiterRegex = Regex(
+            "\\s+(?:and|then|also|plus|next)\\s+|\\s*&\\s*|\\s*[,;|\\n]+\\s*",
+            RegexOption.IGNORE_CASE,
+        )
+        val matches = delimiterRegex.findAll(input).toList()
+        if (matches.isEmpty()) return listOf(input)
+
         val numberRegex = Regex("\\d+(?:\\.\\d+)?")
-        val allHavePrices = parts.all { numberRegex.containsMatchIn(it) }
-        return if (allHavePrices) parts else listOf(input)
+        val chunks = mutableListOf<String>()
+        var chunkStart = 0
+
+        for (match in matches) {
+            val leftPart = input.substring(chunkStart, match.range.first).trim()
+            val rightRest = input.substring(match.range.last + 1).trim()
+            if (numberRegex.containsMatchIn(leftPart) && numberRegex.containsMatchIn(rightRest)) {
+                chunks.add(leftPart)
+                chunkStart = match.range.last + 1
+            }
+        }
+        val tail = input.substring(chunkStart).trim()
+        if (tail.isNotEmpty()) {
+            chunks.add(tail)
+        }
+        return if (chunks.isEmpty()) listOf(input) else chunks
+    }
+
+    private fun splitContinuousSegment(segment: String): List<String> {
+        val tokens = segment.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (tokens.size < 4) return listOf(segment)
+
+        val chunks = mutableListOf<String>()
+        val currentTokens = mutableListOf<String>()
+        var hasItemWord = false
+        var i = 0
+
+        while (i < tokens.size) {
+            val token = tokens[i]
+            val nextToken = tokens.getOrNull(i + 1)
+
+            if (isPriceSplitCandidate(token, nextToken, hasItemWord)) {
+                currentTokens.add(token)
+                var nextStart = i + 1
+
+                // Attach trailing currency word (e.g., "45 rs" or "60 rupees") to the current item
+                if (nextToken != null && cleanAlphaWord(nextToken) in currencyWords) {
+                    currentTokens.add(nextToken)
+                    nextStart += 1
+                }
+
+                val remaining = tokens.subList(nextStart, tokens.size)
+                if (containsAnotherExpense(remaining)) {
+                    chunks.add(currentTokens.joinToString(" "))
+                    currentTokens.clear()
+                    hasItemWord = false
+                    i = nextStart
+                    continue
+                } else {
+                    // Undo consuming extra currency word manually and let normal loop finish
+                    if (nextStart == i + 2) {
+                        currentTokens.removeAt(currentTokens.lastIndex)
+                    }
+                }
+            } else {
+                currentTokens.add(token)
+                if (isMeaningfulItemWord(token)) {
+                    hasItemWord = true
+                }
+            }
+            i += 1
+        }
+
+        if (currentTokens.isNotEmpty()) {
+            chunks.add(currentTokens.joinToString(" "))
+        }
+        return if (chunks.isEmpty()) listOf(segment) else chunks
+    }
+
+    private fun isPriceSplitCandidate(
+        token: String,
+        nextToken: String?,
+        hasItemWord: Boolean,
+    ): Boolean {
+        if (!hasItemWord) return false
+        if (!isNumericOrCurrencyNumber(token)) return false
+        if (nextToken != null) {
+            val nextClean = cleanAlphaWord(nextToken)
+            if (unitAliases.containsKey(nextClean)) return false
+        }
+        return true
+    }
+
+    private fun containsAnotherExpense(remainingTokens: List<String>): Boolean {
+        if (remainingTokens.size < 2) return false
+        val hasWord = remainingTokens.any { isMeaningfulItemWord(it) }
+        val hasNumber = remainingTokens.any { isNumericOrCurrencyNumber(it) }
+        return hasWord && hasNumber
+    }
+
+    private fun isNumericOrCurrencyNumber(token: String): Boolean {
+        val trimmed = token.trim(',', '.', ':', ';')
+        return Regex("^[₹\$€£]?\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?$").matches(trimmed)
+    }
+
+    private fun cleanAlphaWord(token: String): String {
+        return token.lowercase().trim(',', '.', ':', ';', '-', '!')
+    }
+
+    private fun isMeaningfulItemWord(token: String): Boolean {
+        if (!token.any { it.isLetter() }) return false
+        if (isNumericOrCurrencyNumber(token)) return false
+        val word = cleanAlphaWord(token)
+        if (word.isEmpty()) return false
+        return word !in unitAliases && word !in currencyWords && word !in nonItemConnectorWords
     }
 
     private fun parseSingleSegment(
         segment: String,
-        rawTranscript: String,
         expenseDate: AppDate,
     ): ParsedExpense? {
-        var working = normalizeWordNumbers(segment)
+        var working = normalizeAttachedUnits(normalizeWordNumbers(segment))
 
         // 1. Extract explicit or implicit cost
         val priceResult = extractPrice(working) ?: return null
@@ -151,11 +307,10 @@ object VoiceExpenseParser {
 
         // 3. Clean up remaining text into a crisp item name
         val itemName = cleanItemName(working).ifBlank {
-            // Fallback: if item got stripped, try extracting nouns from original segment
             "Expense"
         }
 
-        val category = ExpenseCategorizer.categorize("$itemName $rawTranscript")
+        val category = ExpenseCategorizer.categorize("$itemName $segment")
 
         return ParsedExpense(
             itemName = itemName,
@@ -164,7 +319,7 @@ object VoiceExpenseParser {
             cost = cost,
             category = category,
             expenseDate = expenseDate,
-            rawTranscript = rawTranscript,
+            rawTranscript = segment.trim(),
         )
     }
 
@@ -199,9 +354,28 @@ object VoiceExpenseParser {
         return date to text
     }
 
+    private fun normalizeAttachedUnits(input: String): String {
+        val unitKeysPattern = unitAliases.keys.sortedByDescending { it.length }.joinToString("|") { Regex.escape(it) }
+        val attachedRegex = Regex("\\b(\\d+(?:\\.\\d+)?)($unitKeysPattern)\\b", RegexOption.IGNORE_CASE)
+        return attachedRegex.replace(input) { match ->
+            "${match.groupValues[1]} ${match.groupValues[2]}"
+        }
+    }
+
     private fun normalizeWordNumbers(input: String): String {
         var result = " $input "
-        // Replace multi-word numbers first, then single-word numbers (except "a"/"an" unless before unit)
+
+        // Normalize compound spoken numbers first, e.g. "forty five" or "forty-five" -> "45"
+        val tensPattern = tensWords.keys.joinToString("|")
+        val onesPattern = onesWords.keys.joinToString("|")
+        val compoundRegex = Regex("\\b($tensPattern)[\\s-]+($onesPattern)\\b", RegexOption.IGNORE_CASE)
+        result = compoundRegex.replace(result) { match ->
+            val tens = tensWords[match.groupValues[1].lowercase()] ?: 0
+            val ones = onesWords[match.groupValues[2].lowercase()] ?: 0
+            (tens + ones).toString()
+        }
+
+        // Replace single-word numbers (except "a"/"an" so phrases like "a litre milk" stay intact)
         val sortedKeys = wordNumbers.keys.sortedByDescending { it.length }
         for (word in sortedKeys) {
             if (word == "a" || word == "an") continue
@@ -209,13 +383,13 @@ object VoiceExpenseParser {
             val formatted = if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
             result = result.replace(Regex("\\b${Regex.escape(word)}\\b", RegexOption.IGNORE_CASE), formatted)
         }
-        return result.trim()
+        return result.replace(Regex("\\s+"), " ").trim()
     }
 
     private fun extractPrice(input: String): Pair<Double, String>? {
         // Pattern 1: explicit price keyword before number: "with price 75", "price 75", "for 50", "at 120", "cost 200", "spent 200", "paid 50"
         val keywordPriceRegex = Regex(
-            "(?:with\\s+price(?:\\s+of)?|price(?:\\s+is|\\s+of)?|cost(?:ing)?(?:\\s+of)?|amount(?:\\s+of)?|spent|paid|for|at)\\s*[₹\$€£]?(?:rs\\.?|inr|usd)?\\s*(\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?)\\s*(?:rs\\.?|rupees?|inr|dollars?|usd|euros?|pounds?|bucks)?",
+            "(?:with\\s+price(?:\\s+of)?|price(?:\\s+is|\\s+of)?|cost(?:ing)?(?:\\s+of)?|amount(?:\\s+of)?|spent|paid|for|at)\\s*[₹\$€£]?(?:rs\\.?|inr|usd)?\\s*(\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?)\\s*(?:rs\\.?|rupees?|inr|dollars?|usd|euros?|pounds?|bucks?|buck)?",
             RegexOption.IGNORE_CASE,
         )
         val keywordMatches = keywordPriceRegex.findAll(input).toList()
@@ -236,7 +410,7 @@ object VoiceExpenseParser {
 
         // Pattern 2: number with currency symbol or currency word: "₹75", "$12.50", "75 rupees", "rs 75"
         val currencyRegex = Regex(
-            "(?:[₹\$€£]\\s*(\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?))|(?:(\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?)\\s*(?:rs\\.?|rupees?|inr|dollars?|usd|euros?|pounds?|bucks)\\b)",
+            "(?:[₹\$€£]\\s*(\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?))|(?:(\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?)\\s*(?:rs\\.?|rupees?|inr|dollars?|usd|euros?|pounds?|bucks?|buck)\\b)",
             RegexOption.IGNORE_CASE,
         )
         val currencyMatch = currencyRegex.findAll(input).lastOrNull()

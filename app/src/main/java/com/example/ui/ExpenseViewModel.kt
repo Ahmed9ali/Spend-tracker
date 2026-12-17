@@ -7,6 +7,7 @@ import com.example.data.local.AppThemeMode
 import com.example.data.local.CurrencyPreferenceStore
 import com.example.data.local.ExpenseDatabase
 import com.example.data.local.ExpenseRepository
+import com.example.data.local.UserPreferences
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.ExpenseEntity
 import com.example.nlp.VoiceExpenseParser
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -52,6 +54,7 @@ data class AutoSavedBanner(
     val savedIds: List<Long>,
     val summaryText: String,
     val primaryItem: ExpenseEntity,
+    val totalCost: Double,
 )
 
 data class ExpenseUiState(
@@ -61,6 +64,10 @@ data class ExpenseUiState(
     val showEntireMonth: Boolean = false,
     val currencySymbol: String = "₹",
     val themeMode: AppThemeMode? = null,
+    val continuousVoiceMode: Boolean = false,
+    val defaultMonthView: Boolean = false,
+    val monthlyBudget: Double = 0.0,
+    val totalExpenseCount: Int = 0,
     val dayGroups: List<DayExpenseGroup> = emptyList(),
     val selectedDayTotal: Double = 0.0,
     val monthlyTotal: Double = 0.0,
@@ -127,16 +134,16 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    private val prefsFlow = combine(
-        currencyStore.currencySymbol,
-        currencyStore.themeMode,
-    ) { currency, themeMode ->
-        PrefsParams(currency, themeMode)
+    init {
+        viewModelScope.launch {
+            val initialPrefs = currencyStore.userPreferences.first()
+            showEntireMonthFlow.value = initialPrefs.defaultMonthView
+        }
     }
 
     val uiState: StateFlow<ExpenseUiState> = combine(
         repository.observeAllExpenses(),
-        prefsFlow,
+        currencyStore.userPreferences,
         filtersFlow,
         metaFlow,
     ) { allExpenses, prefs, filters, meta ->
@@ -200,6 +207,40 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun setContinuousVoiceMode(enabled: Boolean) {
+        viewModelScope.launch {
+            currencyStore.setContinuousVoiceMode(enabled)
+        }
+    }
+
+    fun setDefaultMonthView(enabled: Boolean) {
+        showEntireMonthFlow.value = enabled
+        viewModelScope.launch {
+            currencyStore.setDefaultMonthView(enabled)
+        }
+    }
+
+    fun setMonthlyBudget(budget: Double) {
+        viewModelScope.launch {
+            currencyStore.setMonthlyBudget(budget)
+            statusMessageFlow.value = if (budget > 0.0) {
+                "Monthly budget updated"
+            } else {
+                "Monthly budget cleared"
+            }
+        }
+    }
+
+    fun clearAllExpenses() {
+        viewModelScope.launch {
+            repository.deleteAllExpenses()
+            lastAutoSavedFlow.value = null
+            recentlyCreatedIdsFlow.value = emptySet()
+            activeCategoryFilterFlow.value = null
+            statusMessageFlow.value = "All expenses cleared"
+        }
+    }
+
     fun processNaturalInput(
         transcript: String,
         onUnparseable: (String) -> Unit = {},
@@ -238,16 +279,20 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
                 activeCategoryFilterFlow.value = null
             }
 
+            val totalCost = entities.sumOf { it.cost }
             val summary = if (entities.size == 1) {
                 val e = entities.first()
                 "${e.itemName} • ${e.category.displayName}"
             } else {
-                "${entities.size} expenses logged automatically"
+                val itemList = entities.take(3).joinToString(", ") { it.itemName }
+                val more = if (entities.size > 3) " +${entities.size - 3} more" else ""
+                "${entities.size} items ($itemList$more)"
             }
             lastAutoSavedFlow.value = AutoSavedBanner(
                 savedIds = insertedIds,
                 summaryText = summary,
                 primaryItem = savedFirst,
+                totalCost = totalCost,
             )
             highlightRecentlyCreated(insertedIds.toSet())
         }
@@ -416,7 +461,7 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
 
     private fun buildUiState(
         allExpenses: List<ExpenseEntity>,
-        prefs: PrefsParams,
+        prefs: UserPreferences,
         filters: FilterParams,
         meta: MetaParams,
     ): ExpenseUiState {
@@ -513,6 +558,10 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
             showEntireMonth = filters.showEntireMonth,
             currencySymbol = currency,
             themeMode = prefs.themeMode,
+            continuousVoiceMode = prefs.continuousVoiceMode,
+            defaultMonthView = prefs.defaultMonthView,
+            monthlyBudget = prefs.monthlyBudget,
+            totalExpenseCount = allExpenses.size,
             dayGroups = dayGroups,
             selectedDayTotal = selectedDayTotal,
             monthlyTotal = monthlyTotal,
@@ -532,11 +581,6 @@ class ExpenseViewModel(application: Application) : AndroidViewModel(application)
             statusMessage = meta.statusMessage,
         )
     }
-
-    private data class PrefsParams(
-        val currencySymbol: String,
-        val themeMode: AppThemeMode?,
-    )
 
     private data class FilterParams(
         val tab: AppTab,

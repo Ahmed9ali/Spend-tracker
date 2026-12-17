@@ -8,8 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -33,11 +29,13 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -54,7 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -70,21 +67,16 @@ import com.example.util.FormatUtils
 import com.example.voice.SpeechUiState
 import kotlin.math.sin
 
-private val SAMPLE_PHRASES = listOf(
-    "1 kg sugar with price 75",
-    "buying milk for 50",
-    "2 coffee for 180",
-    "uber ride 240",
-)
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveVoiceBar(
     speechState: SpeechUiState,
+    continuousMode: Boolean,
     currencySymbol: String,
     lastAutoSaved: AutoSavedBanner?,
     hasMicPermission: Boolean,
     onMicClick: () -> Unit,
+    onToggleContinuousMode: (Boolean) -> Unit,
     onSubmitNaturalText: (String) -> Unit,
     onUndoAutoSave: () -> Unit,
     onEditAutoSaved: (ExpenseEntity) -> Unit,
@@ -168,9 +160,10 @@ fun ExpressiveVoiceBar(
                             )
                             Text(
                                 text = when {
-                                    isListening -> "Listening offline…"
+                                    isListening && continuousMode -> "Continuous list listening…"
+                                    isListening -> "Listening…"
                                     !hasMicPermission -> "Tap mic to enable voice"
-                                    else -> "Speak or type naturally"
+                                    else -> "Speak or type items"
                                 },
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -180,9 +173,9 @@ fun ExpressiveVoiceBar(
                         Text(
                             text = when (speechState) {
                                 is SpeechUiState.Listening ->
-                                    speechState.partialText.ifBlank { "Try: \"1 kg sugar with price 75\"" }
+                                    speechState.partialText.ifBlank { "Speak items and prices…" }
                                 is SpeechUiState.Error -> speechState.message
-                                SpeechUiState.Idle -> "Auto-parses item, quantity, category & price"
+                                SpeechUiState.Idle -> "Auto-parses items, qtys & prices"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (speechState is SpeechUiState.Error) {
@@ -206,6 +199,25 @@ fun ExpressiveVoiceBar(
                                 modifier = Modifier.size(18.dp),
                             )
                         }
+                    } else {
+                        FilterChip(
+                            selected = continuousMode,
+                            onClick = { onToggleContinuousMode(!continuousMode) },
+                            label = {
+                                Text(
+                                    text = "Loop",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Repeat,
+                                    contentDescription = "Continuous voice list mode",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            modifier = Modifier.testTag("continuous_voice_chip"),
+                        )
                     }
                 }
 
@@ -246,7 +258,7 @@ fun ExpressiveVoiceBar(
                         onValueChange = { typedInput = it },
                         placeholder = {
                             Text(
-                                text = "e.g., buying milk for 50",
+                                text = "e.g., 1 kg sugar 45 and 2 litre milk 60",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         },
@@ -289,30 +301,6 @@ fun ExpressiveVoiceBar(
                         )
                     }
                 }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SAMPLE_PHRASES.forEach { sample ->
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { onSubmitNaturalText(sample) },
-                        ) {
-                            Text(
-                                text = "\"$sample\"",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                }
             }
         }
 
@@ -344,17 +332,27 @@ fun ExpressiveVoiceBar(
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Saved automatically",
+                                text = if (banner.savedIds.size > 1) {
+                                    "Saved ${banner.savedIds.size} expenses"
+                                } else {
+                                    "Saved automatically"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                             )
-                            val detail = buildString {
-                                append(banner.summaryText)
-                                if (qtyLabel != null) {
-                                    append(" ($qtyLabel)")
+                            val detail = if (banner.savedIds.size > 1) {
+                                "${banner.summaryText} • Total ${
+                                    FormatUtils.formatCurrency(banner.totalCost, currencySymbol)
+                                }"
+                            } else {
+                                buildString {
+                                    append(banner.summaryText)
+                                    if (qtyLabel != null) {
+                                        append(" ($qtyLabel)")
+                                    }
+                                    append(" • ")
+                                    append(FormatUtils.formatCurrency(item.cost, currencySymbol))
                                 }
-                                append(" • ")
-                                append(FormatUtils.formatCurrency(item.cost, currencySymbol))
                             }
                             Text(
                                 text = detail,
@@ -365,12 +363,14 @@ fun ExpressiveVoiceBar(
                         TextButton(onClick = onUndoAutoSave) {
                             Text("Undo")
                         }
-                        IconButton(onClick = { onEditAutoSaved(item) }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
-                                contentDescription = "Edit saved expense",
-                                modifier = Modifier.size(18.dp),
-                            )
+                        if (banner.savedIds.size == 1) {
+                            IconButton(onClick = { onEditAutoSaved(item) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = "Edit saved expense",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                         IconButton(onClick = onDismissBanner) {
                             Icon(

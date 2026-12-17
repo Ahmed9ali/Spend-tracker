@@ -467,6 +467,45 @@ private fun MonthlyHeroCard(uiState: ExpenseUiState) {
                         modifier = Modifier.weight(1f),
                     )
                 }
+
+                if (uiState.monthlyBudget > 0.0) {
+                    val ratio = (uiState.monthlyTotal / uiState.monthlyBudget).toFloat().coerceIn(0f, 1f)
+                    val overBudget = uiState.monthlyTotal > uiState.monthlyBudget
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (overBudget) "Over Monthly Budget" else "Monthly Budget",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                            )
+                            Text(
+                                text = "${FormatUtils.formatCurrency(uiState.monthlyTotal, uiState.currencySymbol)} / ${
+                                    FormatUtils.formatCurrency(uiState.monthlyBudget, uiState.currencySymbol)
+                                }",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            color = if (overBudget) {
+                                MaterialTheme.colorScheme.errorContainer
+                            } else {
+                                MaterialTheme.colorScheme.onPrimary
+                            },
+                            trackColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.24f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape),
+                        )
+                    }
+                }
             }
         }
     }

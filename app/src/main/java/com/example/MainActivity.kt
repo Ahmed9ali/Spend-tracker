@@ -70,6 +70,7 @@ import com.example.ui.ExpenseViewModel
 import com.example.ui.components.AddEditExpenseDialog
 import com.example.ui.screens.ExpensesScreen
 import com.example.ui.screens.ReportsScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.TrendsScreen
 import com.example.ui.theme.SpeakSpendTheme
 import com.example.voice.OnDeviceSpeechController
@@ -119,6 +120,7 @@ fun SpeakSpendApp(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    var showSettings by remember { mutableStateOf(false) }
     var showAddEditDialog by remember { mutableStateOf(false) }
     var editingExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
     var manualItemHint by remember { mutableStateOf("") }
@@ -145,6 +147,10 @@ fun SpeakSpendApp(
 
     val speechState by speechController.state.collectAsStateWithLifecycle()
     val isListening = speechState is SpeechUiState.Listening
+
+    LaunchedEffect(uiState.continuousVoiceMode) {
+        speechController.setContinuousMode(uiState.continuousVoiceMode)
+    }
 
     var hasMicPermission by remember {
         mutableStateOf(
@@ -193,7 +199,7 @@ fun SpeakSpendApp(
         }
     }
 
-    BackHandler(enabled = uiState.currentTab != AppTab.EXPENSES) {
+    BackHandler(enabled = !showSettings && uiState.currentTab != AppTab.EXPENSES) {
         viewModel.selectTab(AppTab.EXPENSES)
     }
 
@@ -256,78 +262,100 @@ fun SpeakSpendApp(
                     .fillMaxSize()
                     .widthIn(max = 680.dp),
             ) {
-                Crossfade(
-                    targetState = uiState.currentTab,
-                    label = "tab_crossfade",
-                ) { activeTab ->
-                    when (activeTab) {
-                        AppTab.EXPENSES -> {
-                            ExpensesScreen(
-                                uiState = uiState,
-                                speechState = speechState,
-                                hasMicPermission = hasMicPermission,
-                                onMicClick = ::handleMicTrigger,
-                                onSubmitNaturalText = { input ->
-                                    viewModel.processNaturalInput(
-                                        transcript = input,
-                                        onUnparseable = { unparsed ->
-                                            editingExpense = null
-                                            manualItemHint = unparsed
-                                            showAddEditDialog = true
-                                        },
-                                    )
-                                },
-                                onUndoAutoSave = viewModel::undoLastAutoSave,
-                                onDismissAutoSave = viewModel::dismissAutoSavedBanner,
-                                onDismissSpeechError = speechController::clearError,
-                                onSelectDate = viewModel::selectDate,
-                                onSetShowEntireMonth = viewModel::setShowEntireMonth,
-                                onPreviousMonth = viewModel::previousMonth,
-                                onNextMonth = viewModel::nextMonth,
-                                onToggleCategoryFilter = viewModel::toggleCategoryFilter,
-                                onOpenAddDialog = {
-                                    editingExpense = null
-                                    manualItemHint = ""
-                                    showAddEditDialog = true
-                                },
-                                onEditExpense = { expense ->
-                                    editingExpense = expense
-                                    manualItemHint = ""
-                                    showAddEditDialog = true
-                                },
-                                onCurrencySelected = viewModel::setCurrencySymbol,
-                                isDarkTheme = isDarkTheme,
-                                onSelectThemeMode = viewModel::setThemeMode,
-                            )
-                        }
+                if (showSettings) {
+                    SettingsScreen(
+                        uiState = uiState,
+                        isDarkTheme = isDarkTheme,
+                        onBack = { showSettings = false },
+                        onSelectThemeMode = viewModel::setThemeMode,
+                        onCurrencySelected = viewModel::setCurrencySymbol,
+                        onToggleContinuousVoiceMode = viewModel::setContinuousVoiceMode,
+                        onToggleDefaultMonthView = viewModel::setDefaultMonthView,
+                        onSetMonthlyBudget = viewModel::setMonthlyBudget,
+                        onOpenAddExpense = {
+                            editingExpense = null
+                            manualItemHint = ""
+                            showAddEditDialog = true
+                        },
+                        onExportMonthPdf = {
+                            showSettings = false
+                            viewModel.exportMonthPdf()
+                        },
+                        onClearAllExpenses = viewModel::clearAllExpenses,
+                    )
+                } else {
+                    Crossfade(
+                        targetState = uiState.currentTab,
+                        label = "tab_crossfade",
+                    ) { activeTab ->
+                        when (activeTab) {
+                            AppTab.EXPENSES -> {
+                                ExpensesScreen(
+                                    uiState = uiState,
+                                    speechState = speechState,
+                                    continuousMode = uiState.continuousVoiceMode,
+                                    hasMicPermission = hasMicPermission,
+                                    onMicClick = ::handleMicTrigger,
+                                    onToggleContinuousMode = viewModel::setContinuousVoiceMode,
+                                    onSubmitNaturalText = { input ->
+                                        viewModel.processNaturalInput(
+                                            transcript = input,
+                                            onUnparseable = { unparsed ->
+                                                editingExpense = null
+                                                manualItemHint = unparsed
+                                                showAddEditDialog = true
+                                            },
+                                        )
+                                    },
+                                    onUndoAutoSave = viewModel::undoLastAutoSave,
+                                    onDismissAutoSave = viewModel::dismissAutoSavedBanner,
+                                    onDismissSpeechError = speechController::clearError,
+                                    onSelectDate = viewModel::selectDate,
+                                    onSetShowEntireMonth = viewModel::setShowEntireMonth,
+                                    onPreviousMonth = viewModel::previousMonth,
+                                    onNextMonth = viewModel::nextMonth,
+                                    onToggleCategoryFilter = viewModel::toggleCategoryFilter,
+                                    onOpenAddDialog = {
+                                        editingExpense = null
+                                        manualItemHint = ""
+                                        showAddEditDialog = true
+                                    },
+                                    onEditExpense = { expense ->
+                                        editingExpense = expense
+                                        manualItemHint = ""
+                                        showAddEditDialog = true
+                                    },
+                                    onOpenSettings = { showSettings = true },
+                                )
+                            }
 
-                        AppTab.TRENDS -> {
-                            TrendsScreen(
-                                uiState = uiState,
-                                onPreviousMonth = viewModel::previousMonth,
-                                onNextMonth = viewModel::nextMonth,
-                                onExportMonthPdf = viewModel::exportMonthPdf,
-                                onJumpToDate = { date ->
-                                    viewModel.selectDate(date)
-                                    viewModel.selectTab(AppTab.EXPENSES)
-                                },
-                            )
-                        }
+                            AppTab.TRENDS -> {
+                                TrendsScreen(
+                                    uiState = uiState,
+                                    onPreviousMonth = viewModel::previousMonth,
+                                    onNextMonth = viewModel::nextMonth,
+                                    onExportMonthPdf = viewModel::exportMonthPdf,
+                                    onJumpToDate = { date ->
+                                        viewModel.selectDate(date)
+                                        viewModel.selectTab(AppTab.EXPENSES)
+                                    },
+                                )
+                            }
 
-                        AppTab.REPORTS -> {
-                            ReportsScreen(
-                                uiState = uiState,
-                                onExportMonthPdf = viewModel::exportMonthPdf,
-                                onExportDayPdf = viewModel::exportSelectedDayPdf,
-                                onExportAllPdf = viewModel::exportAllHistoryPdf,
-                                onDeleteReport = viewModel::deletePdfReport,
-                                onNotify = viewModel::showStatusMessage,
-                            )
+                            AppTab.REPORTS -> {
+                                ReportsScreen(
+                                    uiState = uiState,
+                                    onExportMonthPdf = viewModel::exportMonthPdf,
+                                    onExportDayPdf = viewModel::exportSelectedDayPdf,
+                                    onExportAllPdf = viewModel::exportAllHistoryPdf,
+                                    onDeleteReport = viewModel::deletePdfReport,
+                                    onNotify = viewModel::showStatusMessage,
+                                )
+                            }
                         }
                     }
-                }
 
-                // --- Expressive Bottom Floating Toolbar + Voice Mic FAB ---
+                    // --- Expressive Bottom Floating Toolbar + Voice Mic FAB ---
                 HorizontalFloatingToolbar(
                     expanded = true,
                     colors = FloatingToolbarDefaults.standardFloatingToolbarColors(),
@@ -383,6 +411,7 @@ fun SpeakSpendApp(
                             testTag = "nav_tab_reports",
                         )
                     }
+                }
                 }
             }
         }

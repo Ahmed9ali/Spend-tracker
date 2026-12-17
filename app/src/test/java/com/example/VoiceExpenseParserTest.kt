@@ -92,4 +92,85 @@ class VoiceExpenseParserTest {
         assertEquals("L", item.unit)
         assertEquals(450.0, item.cost, 0.001)
     }
+
+    @Test
+    fun parsesListWithAndAndShorthandPrices() {
+        val results = VoiceExpenseParser.parse("1 kg sugar 45 and 2 litre milk 60", fixedDate)
+        assertEquals(2, results.size)
+
+        assertEquals("Sugar", results[0].itemName)
+        assertEquals(1.0, results[0].quantity!!, 0.001)
+        assertEquals("kg", results[0].unit)
+        assertEquals(45.0, results[0].cost, 0.001)
+        assertEquals(ExpenseCategory.GROCERIES, results[0].category)
+
+        assertEquals("Milk", results[1].itemName)
+        assertEquals(2.0, results[1].quantity!!, 0.001)
+        assertEquals("L", results[1].unit)
+        assertEquals(60.0, results[1].cost, 0.001)
+        assertEquals(ExpenseCategory.GROCERIES, results[1].category)
+    }
+
+    @Test
+    fun parsesContinuousSpokenListWithoutConnectors() {
+        val results = VoiceExpenseParser.parse("1 kg sugar 45 2 litre milk 60 3 eggs 30", fixedDate)
+        assertEquals(3, results.size)
+
+        assertEquals("Sugar", results[0].itemName)
+        assertEquals(1.0, results[0].quantity!!, 0.001)
+        assertEquals("kg", results[0].unit)
+        assertEquals(45.0, results[0].cost, 0.001)
+
+        assertEquals("Milk", results[1].itemName)
+        assertEquals(2.0, results[1].quantity!!, 0.001)
+        assertEquals("L", results[1].unit)
+        assertEquals(60.0, results[1].cost, 0.001)
+
+        assertEquals("Eggs", results[2].itemName)
+        assertEquals(3.0, results[2].quantity!!, 0.001)
+        assertEquals("pcs", results[2].unit)
+        assertEquals(30.0, results[2].cost, 0.001)
+    }
+
+    @Test
+    fun parsesAttachedUnitsAndMixedCategoriesInList() {
+        val results = VoiceExpenseParser.parse(
+            "1kg sugar 45 then 2L milk 60 and uber ride 240",
+            fixedDate,
+        )
+        assertEquals(3, results.size)
+
+        assertEquals("Sugar", results[0].itemName)
+        assertEquals("kg", results[0].unit)
+        assertEquals(45.0, results[0].cost, 0.001)
+        assertEquals(ExpenseCategory.GROCERIES, results[0].category)
+
+        assertEquals("Milk", results[1].itemName)
+        assertEquals("L", results[1].unit)
+        assertEquals(60.0, results[1].cost, 0.001)
+        assertEquals(ExpenseCategory.GROCERIES, results[1].category)
+
+        assertEquals("Uber Ride", results[2].itemName)
+        assertNull(results[2].quantity)
+        assertEquals(240.0, results[2].cost, 0.001)
+        assertEquals(ExpenseCategory.TRANSPORT, results[2].category)
+    }
+
+    @Test
+    fun preservesSingleItemWithWordNumbersAndAndInName() {
+        val results = VoiceExpenseParser.parse(
+            "bread and butter forty five and two litre milk sixty",
+            fixedDate,
+        )
+        assertEquals(2, results.size)
+
+        assertEquals("Bread And Butter", results[0].itemName)
+        assertNull(results[0].quantity)
+        assertEquals(45.0, results[0].cost, 0.001)
+
+        assertEquals("Milk", results[1].itemName)
+        assertEquals(2.0, results[1].quantity!!, 0.001)
+        assertEquals("L", results[1].unit)
+        assertEquals(60.0, results[1].cost, 0.001)
+    }
 }
