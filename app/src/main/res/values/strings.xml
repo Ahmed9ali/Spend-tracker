@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">SpeakSpend</string>
+    <string name="tab_expenses">Expenses</string>
+    <string name="tab_trends">Trends</string>
+    <string name="tab_reports">PDF</string>
+    <string name="voice_prompt_hint">Speak or type e.g. \"1 kg sugar with price 75\"</string>
+    <string name="voice_listening">Listening… speak naturally</string>
+    <string name="voice_processing">Parsing expense on device…</string>
+    <string name="mic_permission_needed">Microphone permission enables hands-free voice logging. You can still type natural phrases anytime.</string>
+    <string name="grant_mic_permission">Enable Mic</string>
+    <string name="empty_ledger_title">Ready when you speak</string>
+    <string name="empty_ledger_subtitle">Tap the mic and say \"1 kg sugar with price 75\" or \"buying milk for 50\" to log instantly offline.</string>
+    <string name="export_month_pdf">Export Month PDF</string>
+    <string name="export_day_pdf">Export Day PDF</string>
+    <string name="export_all_pdf">Export All History</string>
+    <string name="save_to_device">Save</string>
+    <string name="share_pdf">Share</string>
+    <string name="open_pdf">Open</string>
+    <string name="add_manual_expense">Add Expense</string>
+    <string name="edit_expense">Edit Expense</string>
+    <string name="offline_badge">100% Offline • On-Device</string>
+    <string name="theme_selector">Select Day or Night theme</string>
+    <string name="theme_day">Day</string>
+    <string name="theme_night">Night</string>
+</resources>

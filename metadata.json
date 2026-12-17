@@ -1,0 +1,6 @@
+{
+  "name": "SpeakSpend",
+  "description": "Offline voice-first expense manager with Material 3 Expressive UI, on-device natural language categorization, Room database storage, monthly spending trends, and PDF export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
